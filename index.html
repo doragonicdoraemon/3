@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>幻の大地・美少女召喚</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root { --dq-blue: #000088; --dq-gold: #f1c27d; }
+        body { background: #1a1a2e; color: white; text-align: center; font-family: "Hiragino Sans", "Meiryo", sans-serif; margin: 0; padding: 10px; }
+        .main-card { max-width: 450px; margin: 0 auto; background: var(--dq-blue); border: 3px solid #fff; border-radius: 12px; padding: 20px; box-shadow: 0 0 20px rgba(0,0,0,0.5); position: sticky; top: 10px; z-index: 10; }
+        #canvas-container { background: #333; border: 2px solid #aaa; display: inline-block; image-rendering: pixelated; margin-bottom: 10px; border-radius: 4px; overflow: hidden; }
+        #mainCanvas { width: 180px; height: 180px; }
+        .info-window { background: rgba(0,0,0,0.8); border: 2px solid #fff; margin: 10px 0; padding: 12px; min-height: 70px; display: flex; flex-direction: column; justify-content: center; }
+        .rarity-tag { font-weight: bold; font-size: 0.9rem; margin-bottom: 4px; }
+        .name-display { font-size: 1.4rem; font-weight: bold; }
+        .ssr-flash { color: #ffff00; text-shadow: 0 0 8px #ffaa00; animation: shine 0.5s infinite alternate; }
+        @keyframes shine { from { opacity: 0.7; } to { opacity: 1; } }
+        button { width: 100%; padding: 16px; font-size: 1.2rem; cursor: pointer; background: #eee; border: 4px double #333; border-radius: 8px; font-weight: bold; color: #222; }
+        button:active { transform: scale(0.98); background: #ccc; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        
+        .collection-section { max-width: 450px; margin: 20px auto; }
+        #collection-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 15px; }
+        .mini-card { background: #222; border: 1px solid #444; border-radius: 6px; padding: 5px; font-size: 0.7rem; }
+        .mini-card canvas { width: 60px; height: 60px; image-rendering: pixelated; display: block; margin: 0 auto; }
+        .mini-ssr { border-color: gold; background: #332200; }
+    </style>
+</head>
+<body>
+
+<div class="main-card">
+    <div id="canvas-container"><canvas id="mainCanvas" width="32" height="32"></canvas></div>
+    <div class="info-window">
+        <div id="res-rarity" class="rarity-tag"></div>
+        <div id="res-name" class="name-display">なかまを よびだそう！</div>
+    </div>
+    <button id="gachaBtn" onclick="drawGacha()">なかまにする！</button>
+</div>
+
+<h3 style="color: var(--dq-gold); margin-top: 30px;">📖 あなたの冒険の記録</h3>
+<div class="collection-section">
+    <div id="collection-grid"></div>
+</div>
+
+<script>
+// --- Supabase Config ---
+const SUPABASE_URL = 'https://vjpuuyarxjvfclhaynjf.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZqcHV1eWFyeGp2ZmNsaGF5bmpmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njc1NjMyNjgsImV4cCI6MjA4MzEzOTI2OH0.YKlFSLmdA6s4U8Bq6IvevvgYfG8_Zi_T-N0lYkd_J40';
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const mainCanvas = document.getElementById('mainCanvas');
+const mainCtx = mainCanvas.getContext('2d');
+
+const SSR_LIST = [
+    { name: "朝霧ユイカ", hair: "#ffccff", cloth: "#ffffff" },
+    { name: "扇カレン", hair: "#333333", cloth: "#aa2222" },
+    { name: "竜崎ミライ", hair: "#4488ff", cloth: "#111111" }
+];
+
+// --- 描画エンジン (DQ6完全再現) ---
+function renderCharacter(ctx, hColor, cColor, isSSR) {
+    ctx.clearRect(0, 0, 32, 32);
+    const adjust = (col, amt) => {
+        const num = parseInt(col.slice(1), 16);
+        let r = Math.max(0, Math.min(255, (num >> 16) + amt));
+        let g = Math.max(0, Math.min(255, ((num >> 8) & 0x00FF) + amt));
+        let b = Math.max(0, Math.min(255, (num & 0x0000FF) + amt));
+        return "#" + (0x1000000 + (r << 16) + (g << 8) + b).toString(16).slice(1);
+    };
+
+    const hShadow = adjust(hColor, -40);
+    const hLight = adjust(hColor, 50);
+
+    // 髪（後ろ）
+    ctx.fillStyle = hShadow; ctx.fillRect(8, 10, 16, 12);
+    // 輪郭
+    ctx.fillStyle = "#111"; ctx.fillRect(10, 8, 12, 12); 
+    ctx.fillStyle = "#ffdbac"; ctx.fillRect(11, 9, 10, 10);
+    ctx.fillStyle = "#f1c27d"; ctx.fillRect(11, 15, 10, 4); // 影
+    // 髪（メイン）
+    ctx.fillStyle = hColor; ctx.fillRect(9, 8, 14, 6); ctx.fillRect(9, 10, 3, 11); ctx.fillRect(20, 10, 3, 11);
+    ctx.fillStyle = hLight; ctx.fillRect(11, 9, 10, 1); // ハイライト
+    // 顔
+    ctx.fillStyle = "#fff"; ctx.fillRect(12, 14, 3, 3); ctx.fillRect(17, 14, 3, 3); // 白目
+    ctx.fillStyle = "#111"; ctx.fillRect(13, 14, 2, 3); ctx.fillRect(17, 14, 2, 3); // 瞳
+    ctx.fillStyle = "#fff"; ctx.fillRect(13, 14, 1, 1); ctx.fillRect(17, 14, 1, 1); // 瞳光
+    ctx.fillStyle = "#ffaaaa"; ctx.fillRect(11, 17, 1, 1); ctx.fillRect(20, 17, 1, 1); // チーク
+    // 体
+    ctx.fillStyle = "#111"; ctx.fillRect(11, 20, 10, 10);
+    ctx.fillStyle = cColor; ctx.fillRect(12, 21, 8, 8);
+    
+    if(isSSR) {
+        ctx.fillStyle = "#ffd700"; ctx.fillRect(13, 6, 6, 2); ctx.fillRect(15, 5, 2, 1);
+        ctx.fillStyle = "#ff0000"; ctx.fillRect(15, 6, 2, 1);
+    }
+}
+
+async function drawGacha() {
+    const btn = document.getElementById('gachaBtn');
+    btn.disabled = true;
+    
+    const rand = Math.random() * 100;
+    let char;
+    if (rand < 7) { // 7% SSR
+        char = { ...SSR_LIST[Math.floor(Math.random() * SSR_LIST.length)], rarity: "SSR" };
+    } else {
+        const LN = ["木下", "佐藤", "アリーナ", "マーニャ", "テリー"];
+        const FN = ["美羽", "結衣", "フローラ", "ビアンカ", "ルナ"];
+        char = {
+            name: LN[Math.floor(Math.random()*5)] + FN[Math.floor(Math.random()*5)],
+            rarity: rand < 35 ? "R" : "NR",
+            hair: ["#4a2a1a", "#d4a017", "#3040a0", "#106010", "#884488"][Math.floor(Math.random()*5)],
+            cloth: ["#2255aa", "#aa2222", "#448844", "#888888", "#ccaa44"][Math.floor(Math.random()*5)]
+        };
+    }
+
+    renderCharacter(mainCtx, char.hair, char.cloth, char.rarity === "SSR");
+    
+    const rLabel = document.getElementById('res-rarity');
+    const nLabel = document.getElementById('res-name');
+    rLabel.className = "rarity-tag " + (char.rarity === "SSR" ? "ssr-flash" : "");
+    rLabel.innerText = char.rarity;
+    nLabel.innerText = char.name;
+    nLabel.className = "name-display " + (char.rarity === "SSR" ? "ssr-flash" : "");
+
+    // Supabase保存
+    await supabaseClient.from('characters').insert([{
+        name: char.name, rarity: char.rarity, hair_color: char.hair, cloth_color: char.cloth
+    }]);
+
+    await loadCollection();
+    btn.disabled = false;
+}
+
+async function loadCollection() {
+    const { data } = await supabaseClient.from('characters').select('*').order('created_at', { ascending: false });
+    const grid = document.getElementById('collection-grid');
+    grid.innerHTML = '';
+    data.forEach(c => {
+        const div = document.createElement('div');
+        div.className = `mini-card ${c.rarity === 'SSR' ? 'mini-ssr' : ''}`;
+        const can = document.createElement('canvas');
+        can.width = 32; can.height = 32;
+        renderCharacter(can.getContext('2d'), c.hair_color, c.cloth_color, c.rarity === 'SSR');
+        div.appendChild(can);
+        div.innerHTML += `<div style="color:${c.rarity==='SSR'?'gold':'#ccc'}">${c.rarity}</div><div>${c.name}</div>`;
+        grid.appendChild(div);
+    });
+}
+
+loadCollection();
+</script>
+</body>
+</html>
